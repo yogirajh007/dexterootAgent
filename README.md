@@ -1,6 +1,6 @@
 # Dexteroot Agent Web
 
-Milestone 2 provides a mobile-first chat client backed by a persistent HTTP API and either a local mock or OpenRouter as the model provider. Conversations are stored on disk using atomic JSON-file updates. Completed turns can be stored as episodic memories in FalkorDB. Factual questions can use a bounded, read-only Wikipedia tool before the final response. The app is containerized and keeps both data stores in named volumes.
+Milestone 2 provides a mobile-first chat client backed by a persistent HTTP API and either a local mock or OpenRouter as the model provider. Conversations are stored on disk using atomic JSON-file updates. Completed turns can be stored as episodic memories in FalkorDB. Factual questions can use a bounded, read-only Wikipedia tool before the final response. Assistant messages render GitHub-flavored Markdown using DOM construction rather than unsanitized HTML. The app is containerized and keeps both data stores in named volumes.
 
 The durable roadmap is in [`docs/PLAN.md`](docs/PLAN.md), and the tool execution policy is in [`docs/TOOL_CALL_PLAN.md`](docs/TOOL_CALL_PLAN.md).
 

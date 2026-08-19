@@ -1,4 +1,5 @@
 import { ApiChatTransport } from "./api-chat.js";
+import { renderMarkdown } from "./markdown.js";
 
 const elements = {
   body: document.body,
@@ -65,8 +66,8 @@ function messageElement(message) {
   const body = createElement("div");
   const content = createElement("div", {
     className: `assistant-content${message.status === "streaming" ? " streaming" : ""}`,
-    text: message.text,
   });
+  if (message.text) content.append(renderMarkdown(message.text));
 
   if (!message.text && message.status === "streaming") {
     content.append(createElement("span", { className: "message-status", text: message.activity ?? "Thinking…" }));

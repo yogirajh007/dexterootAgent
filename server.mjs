@@ -15,6 +15,7 @@ import { ToolRegistry } from "./src/tools/tool-registry.mjs";
 import { createWikipediaTool } from "./src/tools/wikipedia-tool.mjs";
 
 const publicDirectory = resolve(fileURLToPath(new URL("./public/", import.meta.url)));
+const markedModulePath = resolve(fileURLToPath(new URL("./node_modules/marked/lib/marked.esm.js", import.meta.url)));
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
 const dataFile = resolve(process.env.DATA_FILE ?? fileURLToPath(new URL("./data/conversations.json", import.meta.url)));
 const store = new ConversationStore(dataFile);
@@ -189,7 +190,7 @@ async function handleApi(request, response, pathname) {
 }
 
 async function serveStatic(response, pathname) {
-  const path = publicPath(pathname);
+  const path = pathname === "/vendor/marked.esm.js" ? markedModulePath : publicPath(pathname);
   if (!path || !(await stat(path)).isFile()) return false;
 
   response.writeHead(200, {
