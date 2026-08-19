@@ -1,6 +1,6 @@
 # Dexteroot Agent Web
 
-Dexteroot is a mobile-first chat client with a persistent HTTP API, a Python DSPy agent backend, OpenRouter model selection, a bounded tool built on the `wikipedia` Python package, FalkorDB episodic memory, and Langfuse tracing. Assistant messages render safe GitHub-flavored Markdown.
+Dexteroot is a mobile-first chat client with a persistent HTTP API, a Python DSPy agent backend, OpenRouter model selection, bounded Wikipedia and Reddit research tools, FalkorDB episodic memory, and Langfuse tracing. Assistant messages render safe GitHub-flavored Markdown.
 
 The durable roadmap is in [`docs/PLAN.md`](docs/PLAN.md), and the tool policy is in [`docs/TOOL_CALL_PLAN.md`](docs/TOOL_CALL_PLAN.md).
 
@@ -10,7 +10,7 @@ The durable roadmap is in [`docs/PLAN.md`](docs/PLAN.md), and the tool policy is
 - **Agent container (Python):** DSPy signatures, direct prediction, ReAct tool execution, OpenRouter calls, and agent-level Langfuse traces.
 - **FalkorDB:** episodic turn memory.
 
-Ordinary prompts use one `dspy.Predict` path. Likely reference questions use a bounded `dspy.ReAct` path with the Wikipedia tool and at most two iterations. This avoids paying the ReAct token cost for every chat message.
+Ordinary prompts use one `dspy.Predict` path. Likely reference or Reddit questions use a bounded `dspy.ReAct` path with typed Wikipedia and Reddit tools and at most two iterations. This avoids paying the ReAct token cost for every chat message.
 
 ## Run
 
@@ -39,6 +39,7 @@ Conversations and FalkorDB state are persisted in named Docker volumes.
 - `OPENROUTER_API_KEY`: OpenRouter credential.
 - `OPENROUTER_BASE_URL`: defaults to `https://openrouter.ai/api/v1`.
 - `OPENROUTER_MODEL`: default UI model, `google/gemini-3.7-flash` by default.
+- `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET`: optional Reddit app credentials; anonymous RedditWarp access works but shares stricter rate limits.
 - `DATA_FILE`: conversation JSON path.
 - `MEMORY_PROVIDER`: `none` or `falkordb`.
 - `FALKORDB_URL`: FalkorDB Redis URL.

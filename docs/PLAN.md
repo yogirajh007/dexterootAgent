@@ -41,7 +41,7 @@ Acceptance criteria:
 - Use `dspy.Predict` for ordinary chat and bounded `dspy.ReAct` for reference questions.
 - Route tools without an additional model call.
 - Bound conversation context, ReAct iterations, result count, and result size.
-- Add a typed, read-only Wikipedia tool with source URLs.
+- Add typed, read-only Wikipedia and Reddit tools with source URLs.
 - Keep the web API independent from model and orchestration details.
 - Document the execution and token-budget policy in [`TOOL_CALL_PLAN.md`](TOOL_CALL_PLAN.md).
 

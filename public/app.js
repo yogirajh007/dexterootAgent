@@ -173,7 +173,10 @@ async function runAssistant(message, conversation) {
           responding: "Responding…",
         }[event.status] ?? "Working…";
       } else if (event.type === "tool_start") {
-        assistant.activity = event.name === "wikipedia_search" ? "Searching Wikipedia…" : "Using a tool…";
+        assistant.activity = {
+          wikipedia_search: "Searching Wikipedia…",
+          reddit_search: "Searching Reddit…",
+        }[event.name] ?? "Using a tool…";
       } else if (event.type === "tool_end") {
         assistant.activity = "Reading sources…";
       } else if (event.type === "delta") {
