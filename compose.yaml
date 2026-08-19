@@ -1,0 +1,40 @@
+services:
+  app:
+    build: .
+    init: true
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      AGENT_PROVIDER: "${AGENT_PROVIDER:-mock}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      OPENROUTER_BASE_URL: "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}"
+      OPENROUTER_MODEL: "${OPENROUTER_MODEL:-openai/gpt-4o-mini}"
+      MEMORY_PROVIDER: falkordb
+      FALKORDB_URL: redis://falkordb:6379
+      FALKORDB_GRAPH: dexteroot
+      DATA_FILE: /app/data/conversations.json
+    volumes:
+      - conversations:/app/data
+    depends_on:
+      falkordb:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  falkordb:
+    image: falkordb/falkordb:latest
+    volumes:
+      - falkordb-data:/var/lib/falkordb/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  conversations:
+  falkordb-data:

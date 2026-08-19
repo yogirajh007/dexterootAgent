@@ -4,8 +4,16 @@ import { createServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { createChatProvider } from "./src/chat-provider.mjs";
+import { ConversationStore } from "./src/conversation-store.mjs";
+import { createMemoryStore } from "./src/memory-store.mjs";
+
 const publicDirectory = resolve(fileURLToPath(new URL("./public/", import.meta.url)));
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
+const dataFile = resolve(process.env.DATA_FILE ?? fileURLToPath(new URL("./data/conversations.json", import.meta.url)));
+const store = new ConversationStore(dataFile);
+const provider = createChatProvider();
+const memoryStore = createMemoryStore();
 
 const contentTypes = {
   ".css": "text/css; charset=utf-8",
@@ -14,42 +22,186 @@ const contentTypes = {
   ".svg": "image/svg+xml",
 };
 
+function sendJson(response, status, body) {
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "x-content-type-options": "nosniff",
+  });
+  response.end(JSON.stringify(body));
+}
+
+async function readJson(request) {
+  let body = "";
+  for await (const chunk of request) {
+    body += chunk;
+    if (body.length > 64 * 1024) throw Object.assign(new Error("Request body is too large"), { status: 413 });
+  }
+  try {
+    return body ? JSON.parse(body) : {};
+  } catch {
+    throw Object.assign(new Error("Request body must be valid JSON"), { status: 400 });
+  }
+}
+
 function publicPath(pathname) {
   const relativePath = pathname === "/" ? "index.html" : pathname.slice(1);
   const path = resolve(publicDirectory, relativePath);
   return path.startsWith(publicDirectory + sep) ? path : null;
 }
 
+function emit(response, event) {
+  if (!response.destroyed && !response.writableEnded) response.write(`data: ${JSON.stringify(event)}\n\n`);
+}
+
+async function streamMessage(request, response, conversationId) {
+  const body = await readJson(request);
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  if (!content) {
+    sendJson(response, 400, { error: "content is required" });
+    return;
+  }
+  if (content.length > 8000) {
+    sendJson(response, 400, { error: "content must not exceed 8000 characters" });
+    return;
+  }
+
+  const userMessage = await store.appendMessage(conversationId, { role: "user", text: content });
+  if (!userMessage) {
+    sendJson(response, 404, { error: "Conversation not found" });
+    return;
+  }
+  const conversation = await store.find(conversationId);
+  const controller = new AbortController();
+  response.on("close", () => {
+    if (!response.writableEnded) controller.abort();
+  });
+
+  response.writeHead(200, {
+    "cache-control": "no-cache, no-transform",
+    connection: "keep-alive",
+    "content-type": "text/event-stream; charset=utf-8",
+    "x-accel-buffering": "no",
+    "x-content-type-options": "nosniff",
+  });
+  emit(response, { type: "accepted", userMessage });
+  emit(response, { type: "status", status: "thinking" });
+
+  let text = "";
+  try {
+    emit(response, { type: "status", status: "responding" });
+    for await (const delta of provider.stream({ messages: conversation.messages, signal: controller.signal })) {
+      text += delta;
+      emit(response, { type: "delta", text: delta });
+    }
+    await store.appendMessage(conversationId, { role: "assistant", text, status: "complete" });
+    try {
+      await memoryStore.rememberTurn({ conversationId, userText: content, assistantText: text });
+    } catch (error) {
+      console.error("Could not store episodic memory:", error);
+    }
+    emit(response, { type: "done" });
+  } catch (error) {
+    const stopped = error?.name === "AbortError" || controller.signal.aborted;
+    const persistedText = text || (stopped ? "Response stopped." : "The response could not be completed.");
+    await store.appendMessage(conversationId, {
+      role: "assistant",
+      text: persistedText,
+      status: stopped ? "stopped" : "error",
+    });
+    if (!stopped) {
+      console.error("Agent response failed:", error);
+      emit(response, { type: "error", message: "The model provider could not complete the response" });
+    }
+  } finally {
+    if (!response.writableEnded) response.end();
+  }
+}
+
+async function handleApi(request, response, pathname) {
+  if (request.method === "GET" && pathname === "/api/health") {
+    sendJson(response, 200, { status: "ok" });
+    return true;
+  }
+
+  if (request.method === "GET" && pathname === "/api/conversations") {
+    sendJson(response, 200, await store.list());
+    return true;
+  }
+
+  if (request.method === "POST" && pathname === "/api/conversations") {
+    await readJson(request);
+    sendJson(response, 201, await store.create());
+    return true;
+  }
+
+  const conversationMatch = pathname.match(/^\/api\/conversations\/([^/]+)$/);
+  if (request.method === "GET" && conversationMatch) {
+    const conversation = await store.find(decodeURIComponent(conversationMatch[1]));
+    sendJson(response, conversation ? 200 : 404, conversation ?? { error: "Conversation not found" });
+    return true;
+  }
+
+  const messageMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
+  if (request.method === "POST" && messageMatch) {
+    await streamMessage(request, response, decodeURIComponent(messageMatch[1]));
+    return true;
+  }
+
+  const memoryMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/memories$/);
+  if (request.method === "GET" && memoryMatch) {
+    const conversationId = decodeURIComponent(memoryMatch[1]);
+    if (!(await store.find(conversationId))) {
+      sendJson(response, 404, { error: "Conversation not found" });
+      return true;
+    }
+    sendJson(response, 200, await memoryStore.list(conversationId));
+    return true;
+  }
+
+  if (pathname.startsWith("/api/")) {
+    sendJson(response, 404, { error: "API endpoint not found" });
+    return true;
+  }
+  return false;
+}
+
+async function serveStatic(response, pathname) {
+  const path = publicPath(pathname);
+  if (!path || !(await stat(path)).isFile()) return false;
+
+  response.writeHead(200, {
+    "cache-control": "no-store",
+    "content-type": contentTypes[extname(path)] ?? "application/octet-stream",
+    "x-content-type-options": "nosniff",
+  });
+  createReadStream(path).pipe(response);
+  return true;
+}
+
 const server = createServer(async (request, response) => {
   try {
     const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-    const path = publicPath(pathname);
-
-    if (!path || !(await stat(path)).isFile()) {
-      response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      response.end("Not found");
-      return;
-    }
-
-    response.writeHead(200, {
-      "cache-control": "no-store",
-      "content-type": contentTypes[extname(path)] ?? "application/octet-stream",
-      "x-content-type-options": "nosniff",
-    });
-    createReadStream(path).pipe(response);
+    if (await handleApi(request, response, pathname)) return;
+    if (request.method === "GET" && (await serveStatic(response, pathname))) return;
+    sendJson(response, 404, { error: "Not found" });
   } catch (error) {
     if (error?.code === "ENOENT") {
-      response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      response.end("Not found");
+      sendJson(response, 404, { error: "Not found" });
       return;
     }
-
     console.error(error);
-    response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-    response.end("Internal server error");
+    sendJson(response, error.status ?? 500, { error: error.status ? error.message : "Internal server error" });
   }
 });
 
 server.listen(port, () => {
-  console.log(`Dexteroot web is available at http://localhost:${port}`);
+  console.log(`Dexteroot is available at http://localhost:${port}`);
 });
+
+async function shutdown() {
+  server.close();
+  await memoryStore.close();
+}
+
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);

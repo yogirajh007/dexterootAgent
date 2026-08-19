@@ -1,34 +1,69 @@
 # Dexteroot Agent Web
 
-Milestone 1 is a dependency-free, mobile-first chat shell with mocked streaming responses. It deliberately contains no model integration, persistence, tools, or memory yet.
+Milestone 2 provides a mobile-first chat client backed by a persistent HTTP API and either a local mock or OpenRouter as the model provider. Conversations are stored on disk using atomic JSON-file updates. Completed turns can be stored as episodic memories in FalkorDB. The app is containerized and keeps both data stores in named volumes.
 
-## Requirements
+The durable roadmap is in [`docs/PLAN.md`](docs/PLAN.md).
 
-- Node.js 20 or newer
+This intentionally remains a small single-process system. A database and worker queue should be introduced only when concurrent use or long-running tools require them.
 
-## Run
+## Run locally
+
+Requires Node.js 20 or newer.
 
 ```sh
 npm start
 ```
 
-Open <http://localhost:3000>. For automatic server restarts during development, run `npm run dev`.
+Open <http://localhost:3000>. Conversations are written to `data/conversations.json`.
+
+The mock provider is the default. To use OpenRouter:
+
+```sh
+cp .env.example .env
+# Set OPENROUTER_API_KEY in .env
+set -a; source .env; set +a
+AGENT_PROVIDER=openrouter npm start
+```
+
+Supported settings:
+
+- `AGENT_PROVIDER`: `mock` or `openrouter`
+- `OPENROUTER_API_KEY`: OpenRouter credential
+- `OPENROUTER_BASE_URL`: defaults to `https://openrouter.ai/api/v1`
+- `OPENROUTER_MODEL`: defaults to `openai/gpt-4o-mini`
+- `DATA_FILE`: defaults to `data/conversations.json`
+- `MEMORY_PROVIDER`: `none` (local default) or `falkordb`
+- `FALKORDB_URL`: defaults to `redis://localhost:6379`
+- `FALKORDB_GRAPH`: defaults to `dexteroot`
+- `PORT`: defaults to `3000`
+
+## Run in a container
+
+```sh
+docker compose up --build
+```
+
+Compose reads the same provider variables from the environment, starts FalkorDB, and persists state in the `conversations` and `falkordb-data` volumes. To enable a real provider, export the settings first or use a local `.env` file:
+
+```sh
+AGENT_PROVIDER=openrouter OPENROUTER_API_KEY=... docker compose up --build
+```
 
 ## Verify
 
 ```sh
 npm test
 npm run check
+docker compose config
 ```
 
-## Current event contract
+## API
 
-The mock transport emits a small sequence of events:
+- `GET /api/health`
+- `GET /api/conversations`
+- `POST /api/conversations`
+- `GET /api/conversations/:id`
+- `POST /api/conversations/:id/messages`
+- `GET /api/conversations/:id/memories`
 
-- `{ type: "status", status: "thinking" | "responding" }`
-- `{ type: "delta", text: string }`
-- `{ type: "done" }`
-
-A later API transport can implement this contract using Server-Sent Events without changing the presentation layer.
-
-Type `/error` in the composer to exercise the recoverable error state.
+The message endpoint responds as `text/event-stream` with `accepted`, `status`, `delta`, `done`, or `error` events. This keeps the browser independent of the model provider and leaves the API reusable by future clients such as Telegram.

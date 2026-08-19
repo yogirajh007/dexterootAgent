@@ -7,9 +7,12 @@
     "dev": "node --watch server.mjs",
     "start": "node server.mjs",
     "test": "node --test",
-    "check": "node --check server.mjs && node --check public/app.js && node --check public/mock-chat.js"
+    "check": "node --check server.mjs && node --check public/app.js && node --check public/api-chat.js && node --check src/chat-provider.mjs && node --check src/conversation-store.mjs && node --check src/memory-store.mjs"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "redis": "^5.12.1"
   }
 }

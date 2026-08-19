@@ -1,4 +1,4 @@
-import { MockChatTransport } from "./mock-chat.js";
+import { ApiChatTransport } from "./api-chat.js";
 
 const elements = {
   body: document.body,
@@ -18,21 +18,16 @@ const elements = {
   stopButton: document.querySelector("#stop-button"),
 };
 
-const transport = new MockChatTransport();
+const transport = new ApiChatTransport();
 const state = {
-  conversations: [newConversation()],
+  conversations: [],
   activeId: null,
   controller: null,
   runningConversationId: null,
 };
-state.activeId = state.conversations[0].id;
 
 function identifier() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-}
-
-function newConversation() {
-  return { id: identifier(), title: "New conversation", messages: [] };
 }
 
 function activeConversation() {
@@ -92,6 +87,7 @@ function messageElement(message) {
 
 function renderMessages({ scroll = false } = {}) {
   const conversation = activeConversation();
+  if (!conversation) return;
   elements.chatTitle.textContent = conversation.title;
 
   if (conversation.messages.length === 0) {
@@ -110,12 +106,12 @@ function welcomeElement() {
   const mark = createElement("span", { className: "welcome-mark", text: "D" });
   mark.setAttribute("aria-hidden", "true");
   const heading = createElement("h1", { text: "How can I help?" });
-  const description = createElement("p", { text: "This first milestone demonstrates a fast, focused chat experience." });
+  const description = createElement("p", { text: "Conversations now persist through the agent API." });
   const suggestions = createElement("div", { className: "suggestions" });
   suggestions.setAttribute("aria-label", "Suggested messages");
   for (const [label, prompt] of [
     ["Introduce yourself", "Hello, what can you do?"],
-    ["Explain Milestone 1", "What is included in Milestone 1?"],
+    ["Explain Milestone 2", "What is included in Milestone 2?"],
   ]) {
     const button = createElement("button", { text: label });
     button.type = "button";
@@ -161,7 +157,11 @@ async function runAssistant(message, conversation) {
   renderMessages({ scroll: true });
 
   try {
-    for await (const event of transport.streamReply({ message, signal: state.controller.signal })) {
+    for await (const event of transport.streamReply({
+      conversationId: conversation.id,
+      message,
+      signal: state.controller.signal,
+    })) {
       if (event.type === "status") {
         assistant.activity = event.status === "thinking" ? "Thinking…" : "Responding…";
       } else if (event.type === "delta") {
@@ -236,26 +236,37 @@ elements.input.addEventListener("keydown", (event) => {
 elements.stopButton.addEventListener("click", () => state.controller?.abort());
 elements.dismissError.addEventListener("click", hideError);
 
-elements.newChat.addEventListener("click", () => {
+elements.newChat.addEventListener("click", async () => {
   if (state.controller) state.controller.abort();
-  const conversation = newConversation();
-  state.conversations.unshift(conversation);
-  state.activeId = conversation.id;
-  hideError();
-  closeSidebar();
-  renderConversations();
-  renderMessages();
-  elements.input.focus();
+  try {
+    const conversation = await transport.createConversation();
+    state.conversations.unshift(conversation);
+    state.activeId = conversation.id;
+    hideError();
+    closeSidebar();
+    renderConversations();
+    renderMessages();
+    elements.input.focus();
+  } catch (error) {
+    showError(error.message);
+  }
 });
 
-elements.conversationList.addEventListener("click", (event) => {
+elements.conversationList.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-conversation-id]");
   if (!button) return;
-  state.activeId = button.dataset.conversationId;
-  closeSidebar();
-  renderConversations();
-  renderMessages({ scroll: true });
-  setRunning(state.runningConversationId === state.activeId);
+  try {
+    const conversation = await transport.getConversation(button.dataset.conversationId);
+    const index = state.conversations.findIndex(({ id }) => id === conversation.id);
+    state.conversations[index] = conversation;
+    state.activeId = conversation.id;
+    closeSidebar();
+    renderConversations();
+    renderMessages({ scroll: true });
+    setRunning(Boolean(state.controller));
+  } catch (error) {
+    showError(error.message);
+  }
 });
 
 elements.messages.addEventListener("click", (event) => {
@@ -277,6 +288,23 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeSidebar();
 });
 
-renderConversations();
-renderMessages();
-resizeInput();
+async function initialize() {
+  elements.input.disabled = true;
+  try {
+    const summaries = await transport.listConversations();
+    const conversation = summaries.length
+      ? await transport.getConversation(summaries[0].id)
+      : await transport.createConversation();
+    state.conversations = [conversation, ...summaries.filter(({ id }) => id !== conversation.id)];
+    state.activeId = conversation.id;
+    renderConversations();
+    renderMessages();
+  } catch (error) {
+    showError(`Could not load conversations: ${error.message}`);
+  } finally {
+    elements.input.disabled = false;
+    resizeInput();
+  }
+}
+
+void initialize();

@@ -1,0 +1,9 @@
+.DS_Store
+.env
+data/*.json
+data/*.tmp
+falkordb-data/
+*.rdb
+appendonlydir/
+node_modules/
+coverage/
