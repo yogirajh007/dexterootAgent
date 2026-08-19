@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -7,7 +8,9 @@ import { fileURLToPath } from "node:url";
 import { AgentRuntime } from "./src/agent-runtime.mjs";
 import { createChatProvider } from "./src/chat-provider.mjs";
 import { ConversationStore } from "./src/conversation-store.mjs";
+import { logger } from "./src/logger.mjs";
 import { createMemoryStore } from "./src/memory-store.mjs";
+import { createObservability } from "./src/observability.mjs";
 import { ToolRegistry } from "./src/tools/tool-registry.mjs";
 import { createWikipediaTool } from "./src/tools/wikipedia-tool.mjs";
 
@@ -17,6 +20,7 @@ const dataFile = resolve(process.env.DATA_FILE ?? fileURLToPath(new URL("./data/
 const store = new ConversationStore(dataFile);
 const provider = createChatProvider();
 const memoryStore = createMemoryStore();
+const observability = createObservability();
 const tools = new ToolRegistry([createWikipediaTool()]);
 const agent = new AgentRuntime({ provider, tools });
 
@@ -91,19 +95,31 @@ async function streamMessage(request, response, conversationId) {
   emit(response, { type: "accepted", userMessage });
   emit(response, { type: "status", status: "thinking" });
 
+  const runId = randomUUID();
+  const startedAt = Date.now();
   let text = "";
+  logger.info("run.started", { runId, conversationId, inputCharacters: content.length });
   try {
-    for await (const event of agent.stream({ messages: conversation.messages, signal: controller.signal })) {
-      if (event.type === "delta") text += event.text;
-      emit(response, event);
-    }
+    await observability.traceRun({ conversationId, inputCharacters: content.length }, async (trace) => {
+      for await (const event of agent.stream({
+        messages: conversation.messages,
+        signal: controller.signal,
+        trace,
+      })) {
+        if (event.type === "delta") text += event.text;
+        emit(response, event);
+      }
+      return { status: "complete", outputCharacters: text.length, runId };
+    });
     await store.appendMessage(conversationId, { role: "assistant", text, status: "complete" });
     try {
       await memoryStore.rememberTurn({ conversationId, userText: content, assistantText: text });
     } catch (error) {
-      console.error("Could not store episodic memory:", error);
+      logger.error("memory.write_failed", { runId, conversationId, error: error.message });
     }
+    logger.info("run.completed", { runId, conversationId, durationMs: Date.now() - startedAt, outputCharacters: text.length });
     emit(response, { type: "done" });
+    void observability.flush().catch((error) => logger.error("observability.flush_failed", { error: error.message }));
   } catch (error) {
     const stopped = error?.name === "AbortError" || controller.signal.aborted;
     const persistedText = text || (stopped ? "Response stopped." : "The response could not be completed.");
@@ -112,10 +128,13 @@ async function streamMessage(request, response, conversationId) {
       text: persistedText,
       status: stopped ? "stopped" : "error",
     });
-    if (!stopped) {
-      console.error("Agent response failed:", error);
-      emit(response, { type: "error", message: "The model provider could not complete the response" });
-    }
+    logger.error(stopped ? "run.cancelled" : "run.failed", {
+      runId,
+      conversationId,
+      durationMs: Date.now() - startedAt,
+      error: error.message,
+    });
+    if (!stopped) emit(response, { type: "error", message: "The model provider could not complete the response" });
   } finally {
     if (!response.writableEnded) response.end();
   }
@@ -193,18 +212,19 @@ const server = createServer(async (request, response) => {
       sendJson(response, 404, { error: "Not found" });
       return;
     }
-    console.error(error);
+    logger.error("http.failed", { method: request.method, path: request.url, error: error.message });
     sendJson(response, error.status ?? 500, { error: error.status ? error.message : "Internal server error" });
   }
 });
 
 server.listen(port, () => {
-  console.log(`Dexteroot is available at http://localhost:${port}`);
+  logger.info("server.started", { port, observability: observability.enabled });
 });
 
 async function shutdown() {
+  logger.info("server.stopping");
   server.close();
-  await memoryStore.close();
+  await Promise.all([memoryStore.close(), observability.shutdown()]);
 }
 
 process.once("SIGINT", shutdown);

@@ -12,12 +12,17 @@ services:
       MEMORY_PROVIDER: falkordb
       FALKORDB_URL: redis://falkordb:6379
       FALKORDB_GRAPH: dexteroot
+      LANGFUSE_PUBLIC_KEY: "${LANGFUSE_PUBLIC_KEY:-}"
+      LANGFUSE_SECRET_KEY: "${LANGFUSE_SECRET_KEY:-}"
+      LANGFUSE_BASE_URL: "${LANGFUSE_DOCKER_BASE_URL:-http://host.docker.internal:3000}"
       DATA_FILE: /app/data/conversations.json
     volumes:
       - conversations:/app/data
     depends_on:
       falkordb:
         condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

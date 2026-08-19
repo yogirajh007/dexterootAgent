@@ -7,12 +7,15 @@
     "dev": "node --watch server.mjs",
     "start": "node server.mjs",
     "test": "node --test",
-    "check": "node --check server.mjs && node --check public/app.js && node --check public/api-chat.js && node --check src/agent-runtime.mjs && node --check src/chat-provider.mjs && node --check src/conversation-store.mjs && node --check src/memory-store.mjs && node --check src/tools/tool-registry.mjs && node --check src/tools/wikipedia-tool.mjs"
+    "check": "node --check server.mjs && node --check public/app.js && node --check public/api-chat.js && node --check src/agent-runtime.mjs && node --check src/chat-provider.mjs && node --check src/conversation-store.mjs && node --check src/memory-store.mjs && node --check src/logger.mjs && node --check src/observability.mjs && node --check src/tools/tool-registry.mjs && node --check src/tools/wikipedia-tool.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@langfuse/otel": "^5.10.1",
+    "@langfuse/tracing": "^5.10.1",
+    "@opentelemetry/sdk-trace-node": "^2.10.0",
     "redis": "^5.12.1"
   }
 }

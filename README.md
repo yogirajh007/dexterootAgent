@@ -49,6 +49,18 @@ Compose reads the same provider variables from the environment, starts FalkorDB,
 AGENT_PROVIDER=openrouter OPENROUTER_API_KEY=... docker compose up --build
 ```
 
+## Observability
+
+The application writes structured JSON lifecycle logs to stdout without including prompts, responses, tool results, or credentials:
+
+```sh
+docker compose logs -f app
+```
+
+Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_BASE_URL` to export chat-run, model-generation, and tool observations through the official Langfuse OpenTelemetry SDK. Compose defaults the Langfuse endpoint to `http://host.docker.internal:3000`, allowing the app container to reach a Langfuse instance exposed on the host.
+
+Traces contain conversation identifiers, model and tool names, durations, character counts, errors, and token usage when OpenRouter supplies it. Raw textual content is excluded by default.
+
 ## Verify
 
 ```sh

@@ -1,3 +1,5 @@
+import { logger } from "./logger.mjs";
+
 const TOOL_QUERY_PATTERN =
   /\b(wikipedia|wiki|who (?:is|was|are|were)|what (?:is|was|are|were)|where (?:is|was|are|were)|when (?:did|was|is)|which (?:country|city|person)|tell me about|history of|known for|born|capital of)\b/i;
 
@@ -36,6 +38,20 @@ function compactToolResult(result, limit) {
   return text.length <= limit ? text : `${text.slice(0, limit)}…`;
 }
 
+function usageDetails(usage) {
+  if (!usage) return undefined;
+  return {
+    input: usage.prompt_tokens,
+    output: usage.completion_tokens,
+    total: usage.total_tokens,
+  };
+}
+
+function endWithError(observation, error) {
+  observation?.update({ level: "ERROR", statusMessage: error.message });
+  observation?.end();
+}
+
 export class AgentRuntime {
   constructor({ provider, tools, maxToolCalls = 2, maxToolResultCharacters = 5_000, toolTimeoutMs = 8_000 }) {
     this.provider = provider;
@@ -45,30 +61,98 @@ export class AgentRuntime {
     this.toolTimeoutMs = toolTimeoutMs;
   }
 
-  async *stream({ messages, signal }) {
+  async #completeModel({ messages, tools, signal, trace, phase = "decision" }) {
+    const startedAt = Date.now();
+    const observation = trace?.startObservation(
+      `model-${phase}`,
+      {
+        model: this.provider.model ?? "unknown",
+        input: { messageCount: messages.length, toolCount: tools.length },
+      },
+      { asType: "generation" },
+    );
+    logger.info("model.started", { phase, model: this.provider.model ?? "unknown" });
+    try {
+      const result = await this.provider.complete({ messages, tools, signal });
+      observation?.update({
+        output: { contentCharacters: result.content.length, toolCalls: result.toolCalls.map((call) => call.function?.name) },
+        ...(result.usage ? { usageDetails: usageDetails(result.usage) } : {}),
+      });
+      observation?.end();
+      logger.info("model.completed", { phase, durationMs: Date.now() - startedAt });
+      return result;
+    } catch (error) {
+      endWithError(observation, error);
+      logger.error("model.failed", { phase, durationMs: Date.now() - startedAt, error: error.message });
+      throw error;
+    }
+  }
+
+  async *#streamModel({ messages, signal, trace, phase }) {
+    const startedAt = Date.now();
+    const observation = trace?.startObservation(
+      "model-response",
+      { model: this.provider.model ?? "unknown", input: { messageCount: messages.length, phase } },
+      { asType: "generation" },
+    );
+    logger.info("model.started", { phase, model: this.provider.model ?? "unknown" });
+    let characters = 0;
+    let usage;
+    try {
+      for await (const text of this.provider.stream({ messages, signal, onUsage: (value) => (usage = value) })) {
+        characters += text.length;
+        yield text;
+      }
+      if (!characters) {
+        const error = new Error("Model provider returned an empty response");
+        error.code = "EMPTY_MODEL_RESPONSE";
+        throw error;
+      }
+      observation?.update({
+        output: { characters },
+        ...(usage ? { usageDetails: usageDetails(usage) } : {}),
+      });
+      observation?.end();
+      logger.info("model.completed", { phase, durationMs: Date.now() - startedAt, outputCharacters: characters });
+    } catch (error) {
+      endWithError(observation, error);
+      logger.error("model.failed", { phase, durationMs: Date.now() - startedAt, error: error.message });
+      throw error;
+    }
+  }
+
+  async *stream({ messages, signal, trace }) {
     const context = boundedContext(messages);
     const latest = messageText(context.at(-1) ?? {});
     const selectedNames = selectToolNames(latest);
+    logger.info("agent.routed", { messageCount: context.length, tools: selectedNames });
 
     if (!selectedNames.length || typeof this.provider.complete !== "function") {
       yield { type: "status", status: "responding" };
-      for await (const text of this.provider.stream({ messages: context, signal })) {
+      for await (const text of this.#streamModel({ messages: context, signal, trace, phase: "direct" })) {
         yield { type: "delta", text };
       }
       return;
     }
 
     yield { type: "status", status: "planning" };
-    const decision = await this.provider.complete({
+    const decision = await this.#completeModel({
       messages: context,
       tools: this.tools.definitions(selectedNames),
       signal,
+      trace,
     });
     const calls = (decision.toolCalls ?? []).slice(0, this.maxToolCalls);
 
     if (!calls.length) {
       yield { type: "status", status: "responding" };
-      if (decision.content) yield { type: "delta", text: decision.content };
+      if (decision.content) {
+        yield { type: "delta", text: decision.content };
+        return;
+      }
+      for await (const text of this.#streamModel({ messages: context, signal, trace, phase: "empty-decision-fallback" })) {
+        yield { type: "delta", text };
+      }
       return;
     }
 
@@ -78,22 +162,56 @@ export class AgentRuntime {
     ];
     for (const call of calls) {
       if (!selectedNames.includes(call.function?.name)) throw new Error("The model requested an unavailable tool");
+      const input = parseArguments(call.function.arguments);
+      const startedAt = Date.now();
+      const observation = trace?.startObservation(
+        call.function.name,
+        { input: { argumentNames: Object.keys(input) } },
+        { asType: "tool" },
+      );
+      logger.info("tool.started", { tool: call.function.name });
       yield { type: "tool_start", name: call.function.name };
-      const timeoutSignal = AbortSignal.timeout(this.toolTimeoutMs);
-      const toolSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
-      const result = await this.tools.execute(call.function.name, parseArguments(call.function.arguments), {
-        signal: toolSignal,
-      });
-      augmented.push({
-        role: "tool",
-        tool_call_id: call.id,
-        content: compactToolResult(result, this.maxToolResultCharacters),
-      });
-      yield { type: "tool_end", name: call.function.name };
+      try {
+        const timeoutSignal = AbortSignal.timeout(this.toolTimeoutMs);
+        const toolSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+        const result = await this.tools.execute(call.function.name, input, { signal: toolSignal });
+        const compactResult = compactToolResult(result, this.maxToolResultCharacters);
+        augmented.push({ role: "tool", tool_call_id: call.id, content: compactResult });
+        observation?.update({ output: { characters: compactResult.length } });
+        observation?.end();
+        logger.info("tool.completed", {
+          tool: call.function.name,
+          durationMs: Date.now() - startedAt,
+          outputCharacters: compactResult.length,
+        });
+        yield { type: "tool_end", name: call.function.name };
+      } catch (error) {
+        endWithError(observation, error);
+        logger.error("tool.failed", { tool: call.function.name, durationMs: Date.now() - startedAt, error: error.message });
+        throw error;
+      }
     }
 
     yield { type: "status", status: "responding" };
-    for await (const text of this.provider.stream({ messages: augmented, signal })) {
+    const synthesis = await this.#completeModel({
+      messages: augmented,
+      tools: [],
+      signal,
+      trace,
+      phase: "tool-synthesis",
+    });
+    if (synthesis.content) {
+      yield { type: "delta", text: synthesis.content };
+      return;
+    }
+
+    logger.info("model.fallback", { reason: "empty_tool_synthesis" });
+    for await (const text of this.#streamModel({
+      messages: context,
+      signal,
+      trace,
+      phase: "direct-after-tool-failure",
+    })) {
       yield { type: "delta", text };
     }
   }

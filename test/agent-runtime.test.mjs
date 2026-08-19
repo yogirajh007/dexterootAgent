@@ -28,26 +28,55 @@ test("omits tool schemas for ordinary chat", async () => {
   assert.deepEqual(events.map(({ type }) => type), ["status", "delta"]);
 });
 
+test("falls back to a streamed response when a tool decision is empty", async () => {
+  let streamed = false;
+  const provider = {
+    model: "test-model",
+    async complete() {
+      return { content: "", toolCalls: [] };
+    },
+    async *stream() {
+      streamed = true;
+      yield "Fallback answer";
+    },
+  };
+  const wikipedia = {
+    name: "wikipedia_search",
+    description: "Search Wikipedia",
+    parameters: { type: "object" },
+    async execute() {},
+  };
+  const runtime = new AgentRuntime({ provider, tools: new ToolRegistry([wikipedia]) });
+
+  const events = await collect(runtime.stream({ messages: [{ role: "user", text: "What was the result?" }] }));
+
+  assert.equal(streamed, true);
+  assert.equal(events.at(-1).text, "Fallback answer");
+});
+
 test("executes an allowed Wikipedia call and synthesizes its result", async () => {
   let synthesisMessages;
+  let completions = 0;
   const provider = {
-    async complete({ tools }) {
-      assert.equal(tools.length, 1);
-      return {
-        content: "",
-        toolCalls: [
-          {
-            id: "call-1",
-            type: "function",
-            function: { name: "wikipedia_search", arguments: '{"query":"Ada Lovelace"}' },
-          },
-        ],
-      };
-    },
-    async *stream({ messages }) {
+    async complete({ messages, tools }) {
+      completions += 1;
+      if (completions === 1) {
+        assert.equal(tools.length, 1);
+        return {
+          content: "",
+          toolCalls: [
+            {
+              id: "call-1",
+              type: "function",
+              function: { name: "wikipedia_search", arguments: '{"query":"Ada Lovelace"}' },
+            },
+          ],
+        };
+      }
       synthesisMessages = messages;
-      yield "Ada Lovelace was a mathematician. https://example.test/ada";
+      return { content: "Ada Lovelace was a mathematician. https://example.test/ada", toolCalls: [] };
     },
+    async *stream() {},
   };
   const wikipedia = {
     name: "wikipedia_search",
@@ -65,6 +94,40 @@ test("executes an allowed Wikipedia call and synthesizes its result", async () =
   assert.deepEqual(events.map(({ type }) => type), ["status", "tool_start", "tool_end", "status", "delta"]);
   assert.equal(synthesisMessages.at(-1).role, "tool");
   assert.match(synthesisMessages.at(-1).content, /example\.test/);
+});
+
+test("falls back to direct streaming when tool synthesis remains empty", async () => {
+  let completions = 0;
+  const provider = {
+    model: "test-model",
+    async complete() {
+      completions += 1;
+      return completions === 1
+        ? {
+            content: "",
+            toolCalls: [
+              { id: "call-1", type: "function", function: { name: "wikipedia_search", arguments: '{"query":"Ada"}' } },
+            ],
+          }
+        : { content: "", toolCalls: [] };
+    },
+    async *stream() {
+      yield "Direct recovery";
+    },
+  };
+  const wikipedia = {
+    name: "wikipedia_search",
+    description: "Search Wikipedia",
+    parameters: { type: "object" },
+    async execute() {
+      return { results: [] };
+    },
+  };
+  const runtime = new AgentRuntime({ provider, tools: new ToolRegistry([wikipedia]) });
+
+  const events = await collect(runtime.stream({ messages: [{ role: "user", text: "Who was Ada?" }] }));
+
+  assert.equal(events.at(-1).text, "Direct recovery");
 });
 
 test("bounds context by message count and characters", () => {
