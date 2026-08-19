@@ -5,9 +5,7 @@ services:
     ports:
       - "${PORT:-3001}:3000"
     environment:
-      AGENT_PROVIDER: "${AGENT_PROVIDER:-mock}"
-      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
-      OPENROUTER_BASE_URL: "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}"
+      AGENT_URL: http://agent:8000
       OPENROUTER_MODEL: "${OPENROUTER_MODEL:-google/gemini-3.7-flash}"
       MEMORY_PROVIDER: falkordb
       FALKORDB_URL: redis://falkordb:6379
@@ -20,8 +18,26 @@ services:
     volumes:
       - conversations:/app/data
     depends_on:
+      agent:
+        condition: service_healthy
       falkordb:
         condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  agent:
+    build: ./agent
+    init: true
+    environment:
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      OPENROUTER_BASE_URL: "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}"
+      LANGFUSE_PUBLIC_KEY: "${LANGFUSE_PUBLIC_KEY:-}"
+      LANGFUSE_SECRET_KEY: "${LANGFUSE_SECRET_KEY:-}"
+      LANGFUSE_BASE_URL: "${LANGFUSE_DOCKER_BASE_URL:-http://host.docker.internal:3000}"
+      LANGFUSE_CAPTURE_CONTENT: "${LANGFUSE_CAPTURE_CONTENT:-false}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

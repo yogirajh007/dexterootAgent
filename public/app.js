@@ -12,6 +12,7 @@ const elements = {
   errorMessage: document.querySelector("#error-message"),
   input: document.querySelector("#message-input"),
   messages: document.querySelector("#messages"),
+  modelSelect: document.querySelector("#model-select"),
   newChat: document.querySelector("#new-chat"),
   openSidebar: document.querySelector("#open-sidebar"),
   sendButton: document.querySelector("#send-button"),
@@ -125,6 +126,7 @@ function welcomeElement() {
 
 function setRunning(running) {
   elements.input.disabled = running;
+  elements.modelSelect.disabled = running;
   elements.sendButton.hidden = running;
   elements.stopButton.hidden = !running;
   elements.sendButton.disabled = running || !elements.input.value.trim();
@@ -161,6 +163,7 @@ async function runAssistant(message, conversation) {
     for await (const event of transport.streamReply({
       conversationId: conversation.id,
       message,
+      model: elements.modelSelect.value,
       signal: state.controller.signal,
     })) {
       if (event.type === "status") {
@@ -187,7 +190,7 @@ async function runAssistant(message, conversation) {
     } else {
       assistant.status = "error";
       if (!assistant.text) assistant.text = "The response could not be completed.";
-      showError("The mock connection failed. You can retry the response.");
+      showError("The agent could not complete the response. You can retry it.");
     }
   } finally {
     state.controller = null;
@@ -244,6 +247,9 @@ elements.input.addEventListener("keydown", (event) => {
 
 elements.stopButton.addEventListener("click", () => state.controller?.abort());
 elements.dismissError.addEventListener("click", hideError);
+elements.modelSelect.addEventListener("change", () => {
+  localStorage.setItem("dexteroot.model", elements.modelSelect.value);
+});
 
 elements.newChat.addEventListener("click", async () => {
   if (state.controller) state.controller.abort();
@@ -300,7 +306,22 @@ document.addEventListener("keydown", (event) => {
 async function initialize() {
   elements.input.disabled = true;
   try {
-    const summaries = await transport.listConversations();
+    const [modelConfiguration, summaries] = await Promise.all([
+      transport.listModels(),
+      transport.listConversations(),
+    ]);
+    elements.modelSelect.replaceChildren(
+      ...modelConfiguration.models.map(({ id, label }) => {
+        const option = createElement("option", { text: label });
+        option.value = id;
+        return option;
+      }),
+    );
+    const savedModel = localStorage.getItem("dexteroot.model");
+    elements.modelSelect.value = modelConfiguration.models.some(({ id }) => id === savedModel)
+      ? savedModel
+      : modelConfiguration.default;
+
     const conversation = summaries.length
       ? await transport.getConversation(summaries[0].id)
       : await transport.createConversation();
@@ -312,6 +333,7 @@ async function initialize() {
     showError(`Could not load conversations: ${error.message}`);
   } finally {
     elements.input.disabled = false;
+    elements.modelSelect.disabled = false;
     resizeInput();
   }
 }

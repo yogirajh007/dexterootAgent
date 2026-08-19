@@ -33,13 +33,13 @@ export function createObservability(environment = process.env) {
   return {
     enabled: true,
     captureContent,
-    traceRun({ conversationId, inputCharacters, input }, operation) {
+    traceRun({ conversationId, model, inputCharacters, input }, operation) {
       return startActiveObservation(
         "chat-run",
         async (observation) => {
           observation.update({
             input: captureContent ? sanitizeTraceContent({ content: input }) : { characters: inputCharacters },
-            metadata: { conversationId, captureContent },
+            metadata: { conversationId, model, captureContent },
           });
           try {
             const output = await operation(observation);

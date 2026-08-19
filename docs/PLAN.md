@@ -37,11 +37,12 @@ Acceptance criteria:
 
 ## Milestone 3 — Bounded textual tools (complete)
 
-- Add an explicit tool registry and agent execution loop.
-- Route tools without an additional model call and expose only relevant schemas.
-- Bound conversation context, call count, result count, and result size.
-- Add a read-only Wikipedia tool with source URLs.
-- Stream tool lifecycle states while persisting only final chat text.
+- Run LLM and tool orchestration in a dedicated Python DSPy service.
+- Use `dspy.Predict` for ordinary chat and bounded `dspy.ReAct` for reference questions.
+- Route tools without an additional model call.
+- Bound conversation context, ReAct iterations, result count, and result size.
+- Add a typed, read-only Wikipedia tool with source URLs.
+- Keep the web API independent from model and orchestration details.
 - Document the execution and token-budget policy in [`TOOL_CALL_PLAN.md`](TOOL_CALL_PLAN.md).
 
 ## Milestone 4 — Durable runs and intervention

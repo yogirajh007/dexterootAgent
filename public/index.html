@@ -44,9 +44,12 @@
           </button>
           <div class="chat-heading">
             <strong id="chat-title">New conversation</strong>
-            <span>Milestone 2 · Persistent API</span>
+            <span>DSPy agent · Persistent API</span>
           </div>
-          <div class="topbar-spacer" aria-hidden="true"></div>
+          <label class="model-control">
+            <span class="sr-only">Response model</span>
+            <select id="model-select" aria-label="Response model" disabled></select>
+          </label>
         </header>
 
         <section class="messages" id="messages" role="log" aria-live="polite" aria-label="Conversation messages">

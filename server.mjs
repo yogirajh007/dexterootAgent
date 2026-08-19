@@ -5,29 +5,22 @@ import { createServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { AgentRuntime } from "./src/agent-runtime.mjs";
-import { createChatProvider } from "./src/chat-provider.mjs";
 import { ConversationStore } from "./src/conversation-store.mjs";
+import { DspyAgentClient } from "./src/dspy-agent-client.mjs";
 import { logger } from "./src/logger.mjs";
 import { createMemoryStore } from "./src/memory-store.mjs";
+import { configuredModel, isAllowedModel, MODEL_CATALOG } from "./src/models.mjs";
 import { createObservability } from "./src/observability.mjs";
-import { ToolRegistry } from "./src/tools/tool-registry.mjs";
-import { createWikipediaTool } from "./src/tools/wikipedia-tool.mjs";
 
 const publicDirectory = resolve(fileURLToPath(new URL("./public/", import.meta.url)));
 const markedModulePath = resolve(fileURLToPath(new URL("./node_modules/marked/lib/marked.esm.js", import.meta.url)));
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
 const dataFile = resolve(process.env.DATA_FILE ?? fileURLToPath(new URL("./data/conversations.json", import.meta.url)));
 const store = new ConversationStore(dataFile);
-const provider = createChatProvider();
 const memoryStore = createMemoryStore();
 const observability = createObservability();
-const tools = new ToolRegistry([createWikipediaTool()]);
-const agent = new AgentRuntime({
-  provider,
-  tools,
-  captureTraceContent: observability.captureContent,
-});
+const agent = new DspyAgentClient();
+const defaultModel = configuredModel(process.env.OPENROUTER_MODEL);
 
 const contentTypes = {
   ".css": "text/css; charset=utf-8",
@@ -78,6 +71,11 @@ async function streamMessage(request, response, conversationId) {
     sendJson(response, 400, { error: "content must not exceed 8000 characters" });
     return;
   }
+  const model = body.model ?? defaultModel;
+  if (typeof model !== "string" || !isAllowedModel(model)) {
+    sendJson(response, 400, { error: "model is not available" });
+    return;
+  }
 
   const userMessage = await store.appendMessage(conversationId, { role: "user", text: content });
   if (!userMessage) {
@@ -103,13 +101,14 @@ async function streamMessage(request, response, conversationId) {
   const runId = randomUUID();
   const startedAt = Date.now();
   let text = "";
-  logger.info("run.started", { runId, conversationId, inputCharacters: content.length });
+  logger.info("run.started", { runId, conversationId, model, inputCharacters: content.length });
   try {
-    await observability.traceRun({ conversationId, inputCharacters: content.length, input: content }, async (trace) => {
+    await observability.traceRun({ conversationId, model, inputCharacters: content.length, input: content }, async (trace) => {
       for await (const event of agent.stream({
+        conversationId,
         messages: conversation.messages,
         signal: controller.signal,
-        trace,
+        model,
       })) {
         if (event.type === "delta") text += event.text;
         emit(response, event);
@@ -141,7 +140,7 @@ async function streamMessage(request, response, conversationId) {
       durationMs: Date.now() - startedAt,
       error: error.message,
     });
-    if (!stopped) emit(response, { type: "error", message: "The model provider could not complete the response" });
+    if (!stopped) emit(response, { type: "error", message: "The DSPy agent could not complete the response" });
   } finally {
     if (!response.writableEnded) response.end();
   }
@@ -150,6 +149,14 @@ async function streamMessage(request, response, conversationId) {
 async function handleApi(request, response, pathname) {
   if (request.method === "GET" && pathname === "/api/health") {
     sendJson(response, 200, { status: "ok" });
+    return true;
+  }
+
+  if (request.method === "GET" && pathname === "/api/models") {
+    sendJson(response, 200, {
+      default: defaultModel,
+      models: MODEL_CATALOG,
+    });
     return true;
   }
 

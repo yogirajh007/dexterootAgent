@@ -9,6 +9,10 @@ export class ApiChatTransport {
     this.baseUrl = baseUrl;
   }
 
+  async listModels() {
+    return json(await fetch(`${this.baseUrl}/models`));
+  }
+
   async listConversations() {
     return json(await fetch(`${this.baseUrl}/conversations`));
   }
@@ -27,11 +31,11 @@ export class ApiChatTransport {
     );
   }
 
-  async *streamReply({ conversationId, message, signal }) {
+  async *streamReply({ conversationId, message, model, signal }) {
     const response = await fetch(`${this.baseUrl}/conversations/${encodeURIComponent(conversationId)}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "text/event-stream" },
-      body: JSON.stringify({ content: message }),
+      body: JSON.stringify({ content: message, model }),
       signal,
     });
 
