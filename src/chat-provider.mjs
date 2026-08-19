@@ -53,7 +53,9 @@ function requestMessages(messages) {
     (message) =>
       message.role === "tool" || String(message.text ?? message.content ?? "").includes("untrusted reference data"),
   );
-  const citationPolicy = hasToolResults ? " Cite source URLs supplied in the reference data. Never invent citations." : "";
+  const citationPolicy = hasToolResults
+    ? " Tool execution is complete and the results already include source text. Answer using those results, cite their URLs, and do not request or call additional tools. Never invent citations."
+    : "";
   return [
     {
       role: "system",
@@ -95,7 +97,7 @@ export class OpenAIChatProvider {
         model: this.model,
         stream: false,
         messages: requestMessages(messages),
-        ...(tools.length ? { tools, tool_choice: "auto" } : {}),
+        ...(tools.length ? { tools, tool_choice: "auto" } : { tool_choice: "none" }),
       }),
       signal,
     });
@@ -122,6 +124,7 @@ export class OpenAIChatProvider {
         model: this.model,
         stream: true,
         stream_options: { include_usage: true },
+        tool_choice: "none",
         messages: requestMessages(messages),
       }),
       signal,

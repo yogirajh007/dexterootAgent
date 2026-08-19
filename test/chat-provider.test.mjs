@@ -46,14 +46,17 @@ test("streams text from an OpenAI-compatible chat completion", async () => {
   assert.equal(reply, "Hello world");
   assert.equal(request.url, "https://api.openai.com/v1/chat/completions");
   assert.equal(JSON.parse(request.options.body).model, "test-model");
+  assert.equal(JSON.parse(request.options.body).tool_choice, "none");
   assert.equal(request.options.headers.authorization, "Bearer test-key");
 });
 
 test("returns structured model tool calls", async () => {
+  let request;
   const provider = new OpenAIChatProvider({
     apiKey: "test-key",
-    fetchImpl: async () =>
-      new Response(
+    fetchImpl: async (_url, options) => {
+      request = options;
+      return new Response(
         JSON.stringify({
           choices: [
             {
@@ -65,12 +68,32 @@ test("returns structured model tool calls", async () => {
           ],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
-      ),
+      );
+    },
   });
 
   const result = await provider.complete({ messages: [], tools: [{ type: "function" }] });
 
   assert.equal(result.toolCalls[0].function.name, "lookup");
+  assert.equal(JSON.parse(request.body).tool_choice, "auto");
+});
+
+test("disables tool calls for a completion without available tools", async () => {
+  let request;
+  const provider = new OpenAIChatProvider({
+    apiKey: "test-key",
+    fetchImpl: async (_url, options) => {
+      request = options;
+      return new Response(JSON.stringify({ choices: [{ message: { content: "Answer" } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  await provider.complete({ messages: [], tools: [] });
+
+  assert.equal(JSON.parse(request.body).tool_choice, "none");
 });
 
 test("configures OpenRouter defaults and attribution headers", async () => {
