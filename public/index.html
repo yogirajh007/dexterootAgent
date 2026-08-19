@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#171816" media="(prefers-color-scheme: dark)" />
+    <title>Dexteroot</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" aria-label="Conversations">
+        <div class="brand-row">
+          <a class="brand" href="/" aria-label="Dexteroot home">
+            <span class="brand-mark" aria-hidden="true">D</span>
+            <span>Dexteroot</span>
+          </a>
+          <button class="icon-button mobile-only" id="close-sidebar" type="button" aria-label="Close conversations">
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+
+        <button class="new-chat-button" id="new-chat" type="button">
+          <span aria-hidden="true">＋</span>
+          New chat
+        </button>
+
+        <nav class="conversation-list" id="conversation-list" aria-label="Recent conversations"></nav>
+
+        <div class="sidebar-footer">
+          <span class="status-dot" aria-hidden="true"></span>
+          Mock agent
+        </div>
+      </aside>
+
+      <button class="sidebar-scrim" id="sidebar-scrim" type="button" aria-label="Close conversations" tabindex="-1"></button>
+
+      <main class="chat-panel">
+        <header class="topbar">
+          <button class="icon-button mobile-only" id="open-sidebar" type="button" aria-label="Open conversations" aria-controls="sidebar" aria-expanded="false">
+            <span class="menu-icon" aria-hidden="true"></span>
+          </button>
+          <div class="chat-heading">
+            <strong id="chat-title">New conversation</strong>
+            <span>Milestone 1 · Mock transport</span>
+          </div>
+          <div class="topbar-spacer" aria-hidden="true"></div>
+        </header>
+
+        <section class="messages" id="messages" role="log" aria-live="polite" aria-label="Conversation messages">
+          <div class="welcome" id="welcome">
+            <span class="welcome-mark" aria-hidden="true">D</span>
+            <h1>How can I help?</h1>
+            <p>This first milestone demonstrates a fast, focused chat experience.</p>
+            <div class="suggestions" aria-label="Suggested messages">
+              <button type="button" data-suggestion="Hello, what can you do?">Introduce yourself</button>
+              <button type="button" data-suggestion="What is included in Milestone 1?">Explain Milestone 1</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="error-banner" id="error-banner" role="alert" hidden>
+          <span id="error-message">The response could not be completed.</span>
+          <button id="dismiss-error" type="button">Dismiss</button>
+        </div>
+
+        <footer class="composer-area">
+          <form class="composer" id="composer">
+            <label class="sr-only" for="message-input">Message Dexteroot</label>
+            <textarea id="message-input" name="message" rows="1" maxlength="8000" placeholder="Message Dexteroot…" autocomplete="off"></textarea>
+            <button class="send-button" id="send-button" type="submit" aria-label="Send message" disabled>
+              <span aria-hidden="true">↑</span>
+            </button>
+            <button class="stop-button" id="stop-button" type="button" aria-label="Stop response" hidden>
+              <span aria-hidden="true"></span>
+            </button>
+          </form>
+          <p>Mock responses may be inaccurate. No messages leave this browser.</p>
+        </footer>
+      </main>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
