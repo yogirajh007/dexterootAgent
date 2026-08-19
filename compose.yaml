@@ -3,12 +3,12 @@ services:
     build: .
     init: true
     ports:
-      - "${PORT:-3000}:3000"
+      - "${PORT:-3001}:3000"
     environment:
       AGENT_PROVIDER: "${AGENT_PROVIDER:-mock}"
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       OPENROUTER_BASE_URL: "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}"
-      OPENROUTER_MODEL: "${OPENROUTER_MODEL:-openai/gpt-4o-mini}"
+      OPENROUTER_MODEL: "${OPENROUTER_MODEL:-google/gemini-3.7-flash}"
       MEMORY_PROVIDER: falkordb
       FALKORDB_URL: redis://falkordb:6379
       FALKORDB_GRAPH: dexteroot
