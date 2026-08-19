@@ -1,8 +1,8 @@
 # Dexteroot Agent Web
 
-Milestone 2 provides a mobile-first chat client backed by a persistent HTTP API and either a local mock or OpenRouter as the model provider. Conversations are stored on disk using atomic JSON-file updates. Completed turns can be stored as episodic memories in FalkorDB. The app is containerized and keeps both data stores in named volumes.
+Milestone 2 provides a mobile-first chat client backed by a persistent HTTP API and either a local mock or OpenRouter as the model provider. Conversations are stored on disk using atomic JSON-file updates. Completed turns can be stored as episodic memories in FalkorDB. Factual questions can use a bounded, read-only Wikipedia tool before the final response. The app is containerized and keeps both data stores in named volumes.
 
-The durable roadmap is in [`docs/PLAN.md`](docs/PLAN.md).
+The durable roadmap is in [`docs/PLAN.md`](docs/PLAN.md), and the tool execution policy is in [`docs/TOOL_CALL_PLAN.md`](docs/TOOL_CALL_PLAN.md).
 
 This intentionally remains a small single-process system. A database and worker queue should be introduced only when concurrent use or long-running tools require them.
 
@@ -30,7 +30,7 @@ Supported settings:
 - `AGENT_PROVIDER`: `mock` or `openrouter`
 - `OPENROUTER_API_KEY`: OpenRouter credential
 - `OPENROUTER_BASE_URL`: defaults to `https://openrouter.ai/api/v1`
-- `OPENROUTER_MODEL`: defaults to `openai/gpt-4o-mini`
+- `OPENROUTER_MODEL`: defaults to `google/gemini-3.7-flash`
 - `DATA_FILE`: defaults to `data/conversations.json`
 - `MEMORY_PROVIDER`: `none` (local default) or `falkordb`
 - `FALKORDB_URL`: defaults to `redis://localhost:6379`
@@ -66,4 +66,4 @@ docker compose config
 - `POST /api/conversations/:id/messages`
 - `GET /api/conversations/:id/memories`
 
-The message endpoint responds as `text/event-stream` with `accepted`, `status`, `delta`, `done`, or `error` events. This keeps the browser independent of the model provider and leaves the API reusable by future clients such as Telegram.
+The message endpoint responds as `text/event-stream` with `accepted`, `status`, `tool_start`, `tool_end`, `delta`, `done`, or `error` events. This keeps the browser independent of the model provider and leaves the API reusable by future clients such as Telegram.

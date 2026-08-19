@@ -4,9 +4,12 @@ import { createServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { AgentRuntime } from "./src/agent-runtime.mjs";
 import { createChatProvider } from "./src/chat-provider.mjs";
 import { ConversationStore } from "./src/conversation-store.mjs";
 import { createMemoryStore } from "./src/memory-store.mjs";
+import { ToolRegistry } from "./src/tools/tool-registry.mjs";
+import { createWikipediaTool } from "./src/tools/wikipedia-tool.mjs";
 
 const publicDirectory = resolve(fileURLToPath(new URL("./public/", import.meta.url)));
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
@@ -14,6 +17,8 @@ const dataFile = resolve(process.env.DATA_FILE ?? fileURLToPath(new URL("./data/
 const store = new ConversationStore(dataFile);
 const provider = createChatProvider();
 const memoryStore = createMemoryStore();
+const tools = new ToolRegistry([createWikipediaTool()]);
+const agent = new AgentRuntime({ provider, tools });
 
 const contentTypes = {
   ".css": "text/css; charset=utf-8",
@@ -88,10 +93,9 @@ async function streamMessage(request, response, conversationId) {
 
   let text = "";
   try {
-    emit(response, { type: "status", status: "responding" });
-    for await (const delta of provider.stream({ messages: conversation.messages, signal: controller.signal })) {
-      text += delta;
-      emit(response, { type: "delta", text: delta });
+    for await (const event of agent.stream({ messages: conversation.messages, signal: controller.signal })) {
+      if (event.type === "delta") text += event.text;
+      emit(response, event);
     }
     await store.appendMessage(conversationId, { role: "assistant", text, status: "complete" });
     try {

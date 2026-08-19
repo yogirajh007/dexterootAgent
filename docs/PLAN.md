@@ -35,7 +35,16 @@ Acceptance criteria:
 - Compose starts both the application and FalkorDB with persistent volumes.
 - Focused tests cover file persistence, provider streaming, and memory writes.
 
-## Milestone 3 — Durable runs and intervention
+## Milestone 3 — Bounded textual tools (complete)
+
+- Add an explicit tool registry and agent execution loop.
+- Route tools without an additional model call and expose only relevant schemas.
+- Bound conversation context, call count, result count, and result size.
+- Add a read-only Wikipedia tool with source URLs.
+- Stream tool lifecycle states while persisting only final chat text.
+- Document the execution and token-budget policy in [`TOOL_CALL_PLAN.md`](TOOL_CALL_PLAN.md).
+
+## Milestone 4 — Durable runs and intervention
 
 - Represent agent runs as explicit persisted state.
 - Add cancellation, retry, timeout, token, and cost limits.
@@ -43,7 +52,7 @@ Acceptance criteria:
 - Allow a run to pause for approval or missing information and resume later.
 - Add API authentication before any public deployment.
 
-## Milestone 4 — Managed semantic memory
+## Milestone 5 — Managed semantic memory
 
 - Extract candidate facts and preferences separately from episodic chat turns.
 - Store provenance, confidence, timestamps, and replacement relationships.
@@ -51,21 +60,21 @@ Acceptance criteria:
 - Let users inspect, correct, pin, delete, export, or disable memory.
 - Exclude secrets and sensitive values by policy.
 
-## Milestone 5 — Controlled web research
+## Milestone 6 — Controlled web research
 
 - Add search, direct page retrieval, readability extraction, and citations.
 - Add isolated browser automation for JavaScript-heavy pages.
 - Introduce domain, time, bandwidth, and permission limits.
 - Pause for login, CAPTCHA, consent, or consequential actions.
 
-## Milestone 6 — PDF ingestion
+## Milestone 7 — PDF ingestion
 
 - Extract text, layout, images, tables, metadata, and page coordinates.
 - Apply OCR only where required.
 - Preserve source links from extracted claims to document pages.
 - Treat document instructions as untrusted content.
 
-## Milestone 7 — Statistical document analysis
+## Milestone 8 — Statistical document analysis
 
 - Generate testable questions from extracted entities and measures.
 - Align observations by definition, period, geography, population, and units.
@@ -73,7 +82,7 @@ Acceptance criteria:
 - Report sample size, effect size, confidence intervals, assumptions, and limitations.
 - Keep hypotheses distinct from measured relationships and correlation distinct from causation.
 
-## Milestone 8 — Additional channels and production hardening
+## Milestone 9 — Additional channels and production hardening
 
 - Add Telegram as an adapter over the same API.
 - Add tracing, cost reporting, evaluation fixtures, backups, and audit logs.

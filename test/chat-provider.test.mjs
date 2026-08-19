@@ -49,6 +49,30 @@ test("streams text from an OpenAI-compatible chat completion", async () => {
   assert.equal(request.options.headers.authorization, "Bearer test-key");
 });
 
+test("returns structured model tool calls", async () => {
+  const provider = new OpenAIChatProvider({
+    apiKey: "test-key",
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: null,
+                tool_calls: [{ id: "call-1", type: "function", function: { name: "lookup", arguments: "{}" } }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+  });
+
+  const result = await provider.complete({ messages: [], tools: [{ type: "function" }] });
+
+  assert.equal(result.toolCalls[0].function.name, "lookup");
+});
+
 test("configures OpenRouter defaults and attribution headers", async () => {
   let request;
   const provider = new OpenRouterChatProvider({
@@ -62,6 +86,6 @@ test("configures OpenRouter defaults and attribution headers", async () => {
   await collect(provider.stream({ messages: [{ role: "user", text: "Hi" }] }));
 
   assert.equal(request.url, "https://openrouter.ai/api/v1/chat/completions");
-  assert.equal(JSON.parse(request.options.body).model, "openai/gpt-4o-mini");
+  assert.equal(JSON.parse(request.options.body).model, "google/gemini-3.7-flash");
   assert.equal(request.options.headers["X-OpenRouter-Title"], "Dexteroot Agent");
 });

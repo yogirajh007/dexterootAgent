@@ -163,7 +163,15 @@ async function runAssistant(message, conversation) {
       signal: state.controller.signal,
     })) {
       if (event.type === "status") {
-        assistant.activity = event.status === "thinking" ? "Thinking…" : "Responding…";
+        assistant.activity = {
+          thinking: "Thinking…",
+          planning: "Choosing a source…",
+          responding: "Responding…",
+        }[event.status] ?? "Working…";
+      } else if (event.type === "tool_start") {
+        assistant.activity = event.name === "wikipedia_search" ? "Searching Wikipedia…" : "Using a tool…";
+      } else if (event.type === "tool_end") {
+        assistant.activity = "Reading sources…";
       } else if (event.type === "delta") {
         assistant.text += event.text;
       } else if (event.type === "done") {
