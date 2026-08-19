@@ -23,7 +23,11 @@ const provider = createChatProvider();
 const memoryStore = createMemoryStore();
 const observability = createObservability();
 const tools = new ToolRegistry([createWikipediaTool()]);
-const agent = new AgentRuntime({ provider, tools });
+const agent = new AgentRuntime({
+  provider,
+  tools,
+  captureTraceContent: observability.captureContent,
+});
 
 const contentTypes = {
   ".css": "text/css; charset=utf-8",
@@ -101,7 +105,7 @@ async function streamMessage(request, response, conversationId) {
   let text = "";
   logger.info("run.started", { runId, conversationId, inputCharacters: content.length });
   try {
-    await observability.traceRun({ conversationId, inputCharacters: content.length }, async (trace) => {
+    await observability.traceRun({ conversationId, inputCharacters: content.length, input: content }, async (trace) => {
       for await (const event of agent.stream({
         messages: conversation.messages,
         signal: controller.signal,
@@ -110,7 +114,9 @@ async function streamMessage(request, response, conversationId) {
         if (event.type === "delta") text += event.text;
         emit(response, event);
       }
-      return { status: "complete", outputCharacters: text.length, runId };
+      return observability.captureContent
+        ? { status: "complete", content: text, runId }
+        : { status: "complete", outputCharacters: text.length, runId };
     });
     await store.appendMessage(conversationId, { role: "assistant", text, status: "complete" });
     try {

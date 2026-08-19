@@ -59,7 +59,7 @@ docker compose logs -f app
 
 Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_BASE_URL` to export chat-run, model-generation, and tool observations through the official Langfuse OpenTelemetry SDK. Compose defaults the Langfuse endpoint to `http://host.docker.internal:3000`, allowing the app container to reach a Langfuse instance exposed on the host.
 
-Traces contain conversation identifiers, model and tool names, durations, character counts, errors, and token usage when OpenRouter supplies it. Raw textual content is excluded by default.
+Traces contain conversation identifiers, model and tool names, durations, character counts, errors, and token usage when OpenRouter supplies it. Raw textual content is excluded by default. Set `LANGFUSE_CAPTURE_CONTENT=true` to capture bounded system/user/assistant messages, model outputs, tool arguments, and tool results. Known credential patterns and sensitive fields are redacted before export; avoid enabling content capture for chats whose data must not leave the application.
 
 ## Verify
 

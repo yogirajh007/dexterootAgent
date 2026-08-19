@@ -3,6 +3,7 @@ import { startActiveObservation } from "@langfuse/tracing";
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
 
 import { logger } from "./logger.mjs";
+import { sanitizeTraceContent } from "./trace-content.mjs";
 
 export function createObservability(environment = process.env) {
   const configured = Boolean(environment.LANGFUSE_PUBLIC_KEY && environment.LANGFUSE_SECRET_KEY);
@@ -10,6 +11,7 @@ export function createObservability(environment = process.env) {
     logger.info("observability.disabled", { reason: "missing_langfuse_credentials" });
     return {
       enabled: false,
+      captureContent: false,
       async traceRun(_attributes, operation) {
         return operation(null);
       },
@@ -18,24 +20,30 @@ export function createObservability(environment = process.env) {
     };
   }
 
+  const captureContent = environment.LANGFUSE_CAPTURE_CONTENT === "true";
   const processor = new LangfuseSpanProcessor();
   const provider = new NodeTracerProvider({ spanProcessors: [processor] });
   provider.register();
-  logger.info("observability.enabled", { exporter: "langfuse", baseUrl: environment.LANGFUSE_BASE_URL });
+  logger.info("observability.enabled", {
+    exporter: "langfuse",
+    baseUrl: environment.LANGFUSE_BASE_URL,
+    captureContent,
+  });
 
   return {
     enabled: true,
-    traceRun({ conversationId, inputCharacters }, operation) {
+    captureContent,
+    traceRun({ conversationId, inputCharacters, input }, operation) {
       return startActiveObservation(
         "chat-run",
         async (observation) => {
           observation.update({
-            input: { characters: inputCharacters },
-            metadata: { conversationId },
+            input: captureContent ? sanitizeTraceContent({ content: input }) : { characters: inputCharacters },
+            metadata: { conversationId, captureContent },
           });
           try {
             const output = await operation(observation);
-            observation.update({ output });
+            observation.update({ output: captureContent ? sanitizeTraceContent(output) : output });
             return output;
           } catch (error) {
             observation.update({ level: "ERROR", statusMessage: error.message });

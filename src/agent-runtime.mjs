@@ -1,4 +1,5 @@
 import { logger } from "./logger.mjs";
+import { sanitizeTraceContent } from "./trace-content.mjs";
 
 const TOOL_QUERY_PATTERN =
   /\b(wikipedia|wiki|who (?:is|was|are|were)|what (?:is|was|are|were)|where (?:is|was|are|were)|when (?:did|was|is)|which (?:country|city|person)|tell me about|history of|known for|born|capital of)\b/i;
@@ -53,12 +54,33 @@ function endWithError(observation, error) {
 }
 
 export class AgentRuntime {
-  constructor({ provider, tools, maxToolCalls = 2, maxToolResultCharacters = 5_000, toolTimeoutMs = 8_000 }) {
+  constructor({
+    provider,
+    tools,
+    captureTraceContent = false,
+    maxToolCalls = 2,
+    maxToolResultCharacters = 5_000,
+    toolTimeoutMs = 8_000,
+  }) {
     this.provider = provider;
     this.tools = tools;
+    this.captureTraceContent = captureTraceContent;
     this.maxToolCalls = maxToolCalls;
     this.maxToolResultCharacters = maxToolResultCharacters;
     this.toolTimeoutMs = toolTimeoutMs;
+  }
+
+  #traceInput(messages, tools = []) {
+    if (!this.captureTraceContent) return { messageCount: messages.length, toolCount: tools.length };
+    const providerMessages = this.provider.traceMessages?.(messages) ?? messages;
+    return sanitizeTraceContent({ messages: providerMessages, tools });
+  }
+
+  #traceCompletion(result) {
+    if (!this.captureTraceContent) {
+      return { contentCharacters: result.content.length, toolCalls: result.toolCalls.map((call) => call.function?.name) };
+    }
+    return sanitizeTraceContent({ content: result.content, toolCalls: result.toolCalls });
   }
 
   async #completeModel({ messages, tools, signal, trace, phase = "decision" }) {
@@ -67,7 +89,7 @@ export class AgentRuntime {
       `model-${phase}`,
       {
         model: this.provider.model ?? "unknown",
-        input: { messageCount: messages.length, toolCount: tools.length },
+        input: this.#traceInput(messages, tools),
       },
       { asType: "generation" },
     );
@@ -75,7 +97,7 @@ export class AgentRuntime {
     try {
       const result = await this.provider.complete({ messages, tools, signal });
       observation?.update({
-        output: { contentCharacters: result.content.length, toolCalls: result.toolCalls.map((call) => call.function?.name) },
+        output: this.#traceCompletion(result),
         ...(result.usage ? { usageDetails: usageDetails(result.usage) } : {}),
       });
       observation?.end();
@@ -92,15 +114,19 @@ export class AgentRuntime {
     const startedAt = Date.now();
     const observation = trace?.startObservation(
       "model-response",
-      { model: this.provider.model ?? "unknown", input: { messageCount: messages.length, phase } },
+      { model: this.provider.model ?? "unknown", input: { phase, ...this.#traceInput(messages) } },
       { asType: "generation" },
     );
     logger.info("model.started", { phase, model: this.provider.model ?? "unknown" });
     let characters = 0;
+    let capturedOutput = "";
     let usage;
     try {
       for await (const text of this.provider.stream({ messages, signal, onUsage: (value) => (usage = value) })) {
         characters += text.length;
+        if (this.captureTraceContent && capturedOutput.length < 12_000) {
+          capturedOutput += text.slice(0, 12_000 - capturedOutput.length);
+        }
         yield text;
       }
       if (!characters) {
@@ -109,7 +135,9 @@ export class AgentRuntime {
         throw error;
       }
       observation?.update({
-        output: { characters },
+        output: this.captureTraceContent
+          ? sanitizeTraceContent({ content: capturedOutput, characters, truncated: characters > capturedOutput.length })
+          : { characters },
         ...(usage ? { usageDetails: usageDetails(usage) } : {}),
       });
       observation?.end();
@@ -166,7 +194,11 @@ export class AgentRuntime {
       const startedAt = Date.now();
       const observation = trace?.startObservation(
         call.function.name,
-        { input: { argumentNames: Object.keys(input) } },
+        {
+          input: this.captureTraceContent
+            ? sanitizeTraceContent(input)
+            : { argumentNames: Object.keys(input) },
+        },
         { asType: "tool" },
       );
       logger.info("tool.started", { tool: call.function.name });
@@ -177,7 +209,11 @@ export class AgentRuntime {
         const result = await this.tools.execute(call.function.name, input, { signal: toolSignal });
         const compactResult = compactToolResult(result, this.maxToolResultCharacters);
         augmented.push({ role: "tool", tool_call_id: call.id, content: compactResult });
-        observation?.update({ output: { characters: compactResult.length } });
+        observation?.update({
+          output: this.captureTraceContent
+            ? sanitizeTraceContent(result, { maxStringCharacters: this.maxToolResultCharacters })
+            : { characters: compactResult.length },
+        });
         observation?.end();
         logger.info("tool.completed", {
           tool: call.function.name,

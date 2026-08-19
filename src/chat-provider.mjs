@@ -22,6 +22,10 @@ function wait(milliseconds, signal) {
 export class MockChatProvider {
   model = "mock";
 
+  traceMessages(messages) {
+    return messages.map(providerMessage);
+  }
+
   async complete() {
     return { content: MOCK_REPLY, toolCalls: [] };
   }
@@ -73,6 +77,10 @@ export class OpenAIChatProvider {
     this.model = model;
     this.headers = headers;
     this.fetchImpl = fetchImpl;
+  }
+
+  traceMessages(messages) {
+    return requestMessages(messages);
   }
 
   async complete({ messages, tools = [], signal }) {

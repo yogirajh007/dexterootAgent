@@ -10,6 +10,32 @@ async function collect(stream) {
   return events;
 }
 
+test("captures sanitized model input and output when tracing content is enabled", async () => {
+  const observations = [];
+  const trace = {
+    startObservation(_name, attributes) {
+      const updates = [];
+      observations.push({ attributes, updates });
+      return { update(value) { updates.push(value); }, end() {} };
+    },
+  };
+  const provider = {
+    model: "test-model",
+    traceMessages(messages) {
+      return [{ role: "system", content: "System prompt" }, ...messages];
+    },
+    async *stream() {
+      yield "Rendered answer";
+    },
+  };
+  const runtime = new AgentRuntime({ provider, tools: new ToolRegistry(), captureTraceContent: true });
+
+  await collect(runtime.stream({ messages: [{ role: "user", text: "Hello" }], trace }));
+
+  assert.equal(observations[0].attributes.input.messages[0].content, "System prompt");
+  assert.equal(observations[0].updates[0].output.content, "Rendered answer");
+});
+
 test("omits tool schemas for ordinary chat", async () => {
   let completed = false;
   const provider = {

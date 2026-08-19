@@ -15,6 +15,7 @@ services:
       LANGFUSE_PUBLIC_KEY: "${LANGFUSE_PUBLIC_KEY:-}"
       LANGFUSE_SECRET_KEY: "${LANGFUSE_SECRET_KEY:-}"
       LANGFUSE_BASE_URL: "${LANGFUSE_DOCKER_BASE_URL:-http://host.docker.internal:3000}"
+      LANGFUSE_CAPTURE_CONTENT: "${LANGFUSE_CAPTURE_CONTENT:-false}"
       DATA_FILE: /app/data/conversations.json
     volumes:
       - conversations:/app/data
