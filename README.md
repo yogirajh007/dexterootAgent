@@ -1,6 +1,6 @@
 # Dexteroot Agent Web
 
-Dexteroot is a mobile-first chat client with a persistent HTTP API, a Python DSPy agent backend, OpenRouter model selection, a bounded Wikipedia tool, FalkorDB episodic memory, and Langfuse tracing. Assistant messages render safe GitHub-flavored Markdown.
+Dexteroot is a mobile-first chat client with a persistent HTTP API, a Python DSPy agent backend, OpenRouter model selection, a bounded tool built on the `wikipedia` Python package, FalkorDB episodic memory, and Langfuse tracing. Assistant messages render safe GitHub-flavored Markdown.
 
 The durable roadmap is in [`docs/PLAN.md`](docs/PLAN.md), and the tool policy is in [`docs/TOOL_CALL_PLAN.md`](docs/TOOL_CALL_PLAN.md).
 

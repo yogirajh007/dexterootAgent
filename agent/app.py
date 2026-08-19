@@ -2,14 +2,12 @@ import json
 import logging
 import os
 import re
-import urllib.parse
-import urllib.request
-from contextlib import nullcontext
 from typing import Any, Literal
 
 os.environ.setdefault("LITELLM_LOG", "ERROR")
 
 import dspy
+import wikipedia
 from fastapi import FastAPI, HTTPException
 from langfuse import get_client, propagate_attributes
 from pydantic import BaseModel, Field
@@ -90,43 +88,25 @@ def wikipedia_search(query: str) -> str:
     if not query or len(query) > 200:
         raise ValueError("Wikipedia query must contain 1 to 200 characters")
 
-    params = urllib.parse.urlencode(
-        {
-            "action": "query",
-            "format": "json",
-            "formatversion": "2",
-            "generator": "search",
-            "gsrsearch": query,
-            "gsrlimit": str(MAX_WIKIPEDIA_RESULTS),
-            "prop": "extracts|info",
-            "exintro": "1",
-            "explaintext": "1",
-            "inprop": "url",
-            "origin": "*",
-        }
-    )
-    request = urllib.request.Request(
-        f"https://en.wikipedia.org/w/api.php?{params}",
-        headers={"Accept": "application/json", "User-Agent": "DexterootAgent/0.2"},
-    )
     langfuse = get_client()
     trace_input = {"query": query} if CAPTURE_CONTENT else {"query_characters": len(query)}
     with langfuse.start_as_current_observation(name="wikipedia_search", as_type="tool", input=redact(trace_input)) as span:
-        with urllib.request.urlopen(request, timeout=8) as response:
-            body = json.load(response)
-        pages = body.get("query", {}).get("pages", [])[:MAX_WIKIPEDIA_RESULTS]
-        result = {
-            "query": query,
-            "results": [
+        wikipedia.set_lang("en")
+        results = []
+        for title in wikipedia.search(query, results=MAX_WIKIPEDIA_RESULTS):
+            try:
+                page = wikipedia.page(title, auto_suggest=False, preload=False)
+            except (wikipedia.DisambiguationError, wikipedia.PageError):
+                continue
+            results.append(
                 {
-                    "title": " ".join(str(page.get("title", "")).split())[:200],
-                    "url": page.get("fullurl"),
-                    "extract": " ".join(str(page.get("extract", "")).split())[:MAX_EXTRACT_CHARACTERS],
+                    "title": " ".join(page.title.split())[:200],
+                    "url": page.url,
+                    "extract": " ".join(page.summary.split())[:MAX_EXTRACT_CHARACTERS],
                 }
-                for page in pages
-            ],
-        }
-        span.update(output=redact(result) if CAPTURE_CONTENT else {"result_count": len(result["results"])})
+            )
+        result = {"query": query, "results": results}
+        span.update(output=redact(result) if CAPTURE_CONTENT else {"result_count": len(results)})
         return json.dumps(result, separators=(",", ":"))
 
 

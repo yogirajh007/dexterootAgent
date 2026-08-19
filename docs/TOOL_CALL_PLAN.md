@@ -11,7 +11,7 @@ The LLM backend is a Python DSPy service. Wikipedia is the first bounded, read-o
 3. **Use `dspy.Predict` for ordinary chat** so prompts that do not need reference data incur one model call and receive no tool schema.
 4. **Use `dspy.ReAct` for likely reference questions**. DSPy constrains tool names and argument types rather than relying on handwritten parsing of OpenAI-compatible tool events.
 5. **Allow at most two ReAct iterations** with `wikipedia_search` and DSPy's built-in `finish` action.
-6. **Fetch compact source data** in one MediaWiki request: at most three introductory extracts, each capped at 1,200 characters, with canonical URLs.
+6. **Fetch compact source data** through the `wikipedia` Python package: at most three introductory extracts, each capped at 1,200 characters, with canonical URLs.
 7. **Synthesize through the DSPy output signature** as a Markdown answer. The signature requires citations when source URLs are supplied.
 8. **Return normalized answer and tool-call metadata** to the Node transport. Only the final answer is persisted in conversation history and episodic memory.
 
@@ -34,7 +34,6 @@ The Wikipedia function has a typed `query: str` input and a JSON-string result. 
 - Maximum three Wikipedia results.
 - Maximum 1,200 characters per extract.
 - Wikipedia query length limited to 200 characters.
-- Eight-second Wikipedia timeout.
 - Read-only public tool with no credentials or side effects.
 - Model selection restricted to a server-side allowlist.
 - Prompts and tool output are redacted and bounded before optional Langfuse capture.
